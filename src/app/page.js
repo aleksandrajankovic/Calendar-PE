@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 
 import CalendarGrid from "@/components/CalendarGrid";
 import CalendarEnhancer from "@/components/CalendarEnhancer";
+import MonthPagination from "@/components/MonthPagination";
 import prisma from "@/lib/db";
 import { verifyToken } from "@/lib/auth";
 import { cookies } from "next/headers";
@@ -11,29 +12,50 @@ import SnowAuto from "@/components/SnowAuto";
 import AdminLogoutButton from "@/components/AdminLogoutButton";
 import { notFound, redirect } from "next/navigation";
 import { withRetry } from "@/lib/withRetry";
+import { bebasNeue } from "@/app/fonts";
 
 const BASE_URL = "https://calendario.meridianbet.pe";
 const OG_IMAGE = "https://cloud.merbet.com/Preview-image/calendar-universal.png";
 
-const FALLBACK_META = {
-  es: { title: "Calendario Promocional | Meridianbet Perú", description: "Descubre las promociones diarias de Meridianbet Perú y aprovecha recompensas exclusivas con el Calendario Promocional." },
-  en: { title: "Promotion Calendar | Meridianbet Peru", description: "Discover daily promotions at Meridianbet Peru and take advantage of exclusive rewards with the Promotion Calendar." },
-};
 
-export async function generateMetadata() {
+const MONTH_NAMES_ES = [
+  "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+  "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+];
+
+export async function generateMetadata({ searchParams }) {
+  const sp = await searchParams;
+  const yRaw = Array.isArray(sp?.y) ? sp.y[0] : sp?.y;
+  const mRaw = Array.isArray(sp?.m) ? sp.m[0] : sp?.m;
+
+  const now = new Date();
+  const year = Number.isInteger(parseInt(yRaw)) ? parseInt(yRaw) : now.getFullYear();
+  const month =
+    Number.isInteger(parseInt(mRaw)) && parseInt(mRaw) >= 0 && parseInt(mRaw) <= 11
+      ? parseInt(mRaw)
+      : now.getMonth();
+
+  const isCurrentMonth = year === now.getFullYear() && month === now.getMonth();
+  const canonical = isCurrentMonth ? `${BASE_URL}/` : `${BASE_URL}/?y=${year}&m=${month}`;
+
   const row = await prisma.calendarSettings.findFirst();
   const seo = row?.seoMeta?.es || {};
-  const title = seo.title || FALLBACK_META.es.title;
-  const description = seo.description || FALLBACK_META.es.description;
+
+  const monthEs = MONTH_NAMES_ES[month];
+  const title = seo.title || `Calendario Promocional ${monthEs} ${year} | Meridianbet Perú`;
+  const description = seo.description || `Descubre las promociones diarias de ${monthEs} ${year}. Aprovecha recompensas exclusivas con el Calendario Promocional de Meridianbet Perú.`;
 
   return {
     metadataBase: new URL(BASE_URL),
     title,
     description,
-    alternates: { canonical: "/" },
+    alternates: {
+      canonical,
+      languages: { es: canonical, "x-default": canonical },
+    },
     openGraph: {
       title, description,
-      url: "/",
+      url: canonical,
       siteName: "Meridianbet",
       images: [{ url: OG_IMAGE, width: 1200, height: 630, alt: "Calendario Promocional" }],
       locale: "es_PE",
@@ -97,14 +119,6 @@ function normalizeSpecials(rows = [], lang) {
       scratch: !!r.scratch,
     };
   });
-}
-
-function getMonthLabel(year, month, lang) {
-  const locale = lang === "es" ? "es-PE" : "en-US";
-  const raw = new Date(year, month, 1).toLocaleString(locale, {
-    month: "long",
-  });
-  return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
 
 // -------------------------
@@ -253,19 +267,12 @@ export default async function Home({ searchParams }) {
     n = nextYM(year, month);
   }
 
-  const monthLabel = getMonthLabel(year, month, lang);
-
-  const hrefFor = (obj) => {
-    if (!obj) return "#";
-    const yy = obj.year ?? obj.y;
-    const mm = obj.month ?? obj.m;
-    return `/?y=${yy}&m=${mm}`;
-  };
-
   return (
     <>
-      <div className="min-h-[100dvh] flex flex-col overflow-hidden">
-        <header className="absolute inset-x-0 top-0 z-20 flex items-center px-4 py-6 md:px-16 md:py-7">
+      <div className="min-h-dvh flex flex-col overflow-hidden">
+        <header
+          className="absolute inset-x-0 top-0 z-20 flex items-center px-4 py-6 md:px-16 md:py-7"
+        >
           <div className="flex-1" />
           <a href="https://meridianbet.pe/" target="_blank" rel="noreferrer" aria-label="Meridianbet main site">
             <img src={logoUrl} alt="Meridianbet" className="h-8 md:h-10 w-auto" />
@@ -288,8 +295,20 @@ export default async function Home({ searchParams }) {
 
           <SnowAuto />
 
-          <div className={`relative z-10 w-full max-w-6xl px-4 sm:px-6 md:px-10 lg:px-16 pt-20 md:pt-24 pb-4 md:pb-10 ${innerMargin}`}>
-            <h1 className={`text-3xl md:text-5xl font-extrabold tracking-tight text-white text-center ${headingAlign}`}>
+          <div className={`relative z-10 w-full max-w-6xl px-4 sm:px-6 md:px-10 lg:px-16 pb-4 md:pb-10 ${
+            theme === "football" ? "pt-4 md:pt-6" : "pt-20 md:pt-24"
+          } ${innerMargin}`}>
+            <h1
+              className={`${
+                theme === "football"
+                  ? `text-[28px] md:text-[44px] font-normal tracking-[0.06em] ${bebasNeue.className}`
+                  : "text-3xl md:text-5xl font-extrabold tracking-tight"
+              } text-white text-center ${headingAlign} ${
+                theme === "football"
+                  ? "mt-10 mb-4 [@media(min-height:800px)]:mb-10 md:mt-10 md:mb-10"
+                  : ""
+              }`}
+            >
               {calendarTitle}
             </h1>
 
@@ -313,50 +332,20 @@ export default async function Home({ searchParams }) {
               </div>
             )}
 
-            {/* MOBILE PAGINATION */}
-            <div className="mt-6 flex items-center justify-center md:hidden">
-              <div className="inline-flex items-center gap-4 rounded-full bg-black/40 px-4 py-2 text-white text-sm">
-                {p ? (
-                  <a
-                    href={hrefFor(p)}
-                    className="p-1 hover:opacity-80"
-                    aria-label="Previous month"
-                  >
-                    ‹
-                  </a>
-                ) : (
-                  <span
-                    className="p-1 opacity-40 cursor-not-allowed"
-                    aria-hidden="true"
-                  >
-                    ‹
-                  </span>
-                )}
-
-                <span className="min-w-[140px] text-center font-semibold">
-                  {monthLabel} <span className="ml-1 opacity-80">{year}</span>
-                </span>
-
-                {n ? (
-                  <a
-                    href={hrefFor(n)}
-                    className="p-1 hover:opacity-80"
-                    aria-label="Next month"
-                  >
-                    ›
-                  </a>
-                ) : (
-                  <span
-                    className="p-1 opacity-40 cursor-not-allowed"
-                    aria-hidden="true"
-                  >
-                    ›
-                  </span>
-                )}
+            {/* MOBILE PAGINATION — hidden for football (pagination is inside CalendarMobileFootball) */}
+            {theme !== "football" && (
+              <div className="mt-6 flex items-center justify-center md:hidden">
+                <MonthPagination
+                  year={year}
+                  month={month}
+                  prevMonth={p}
+                  nextMonth={n}
+                  className="text-sm"
+                />
               </div>
-            </div>
+            )}
 
-            <div className="mt-6">
+            <div className={theme === "football" ? "mt-2 md:mt-1" : "mt-6"}>
               <CalendarGrid
                 year={year}
                 month={month}
@@ -365,52 +354,23 @@ export default async function Home({ searchParams }) {
                 adminPreview={isAdmin}
                 lang={lang}
                 theme={theme}
+                prevMonth={p}
+                nextMonth={n}
               />
             </div>
 
             <CalendarEnhancer adminPreview={isAdmin} lang={lang} />
 
             {/* DESKTOP PAGINATION */}
-            <div className="md:flex items-center justify-center hidden ">
-              <div className="inline-flex items-center gap-4 rounded-full bg-black/40 px-4 py-2 text-white text-sm md:text-base">
-                {p ? (
-                  <a
-                    href={hrefFor(p)}
-                    className="p-1 hover:opacity-80"
-                    aria-label="Previous month"
-                  >
-                    ‹
-                  </a>
-                ) : (
-                  <span
-                    className="p-1 opacity-40 cursor-not-allowed"
-                    aria-hidden="true"
-                  >
-                    ‹
-                  </span>
-                )}
-
-                <span className="min-w-[140px] text-center font-semibold">
-                  {monthLabel} <span className="ml-1 opacity-80">{year}</span>
-                </span>
-
-                {n ? (
-                  <a
-                    href={hrefFor(n)}
-                    className="p-1 hover:opacity-80"
-                    aria-label="Next month"
-                  >
-                    ›
-                  </a>
-                ) : (
-                  <span
-                    className="p-1 opacity-40 cursor-not-allowed"
-                    aria-hidden="true"
-                  >
-                    ›
-                  </span>
-                )}
-              </div>
+            <div className={`hidden md:flex items-center justify-center ${theme === "football" ? "mt-4" : ""}`}>
+              <MonthPagination
+                year={year}
+                month={month}
+                prevMonth={p}
+                nextMonth={n}
+                className="text-base"
+                labelClassName={theme === "football" ? bebasNeue.className : ""}
+              />
             </div>
           </div>
         </main>

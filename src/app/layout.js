@@ -50,14 +50,14 @@ export const metadata = {
     follow: true,
   },
   icons: {
-    icon: "/src/app/favicon.ico",
+    icon: "/favicon.ico",
   },
 };
 
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en">
+    <html lang="es">
         
       <body
         className={`${roboto.variable} ${robotoCondensed.variable} min-h-screen`}

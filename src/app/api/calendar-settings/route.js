@@ -3,7 +3,7 @@ import { revalidateTag } from "next/cache";
 import prisma from "@/lib/db";
 import { getAdminFromRequest } from "@/lib/auth";
 
-const VALID_THEMES = ["default", "default-horizontal"];
+const VALID_THEMES = ["default", "default-horizontal", "football"];
 const VALID_POS = ["left", "center", "right"];
 
 const DEFAULT_TITLE = { es: "Calendario Promocional", en: "Promotion Calendar" };

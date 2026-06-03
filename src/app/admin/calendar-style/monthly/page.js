@@ -171,6 +171,7 @@ export default function MonthlySettingsPage() {
                   {[
                     { value: "default", label: "Default (vertical)" },
                     { value: "default-horizontal", label: "Default (horizontal)" },
+                    { value: "football", label: "⚽ Football" },
                   ].map((opt) => (
                     <button key={opt.value} type="button" onClick={() => setField("theme", opt.value)}
                       className={["px-4 py-2 rounded border-2 text-xs font-medium transition-colors",
@@ -287,6 +288,7 @@ export default function MonthlySettingsPage() {
                       const bg = monthBackgrounds[k];
                       const tags = [
                         bg.inactive && "⚠ deactivated",
+                        bg.theme === "football" && "⚽ football",
                         bg.theme === "default-horizontal" && "↔ horizontal",
                         bg.theme === "default" && "↕ vertical",
                         bg.titleEs && "title",
