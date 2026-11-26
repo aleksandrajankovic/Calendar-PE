@@ -4,7 +4,11 @@ import { useMemo, useState } from "react";
 import AdminTableCard from "../../components/AdminTableCard";
 import { MONTH_NAMES, POSITION_OPTIONS, THEME_OPTIONS } from "./constants";
 import MonthOverridePicker from "./MonthOverridePicker";
-import { MONTH_TITLE_KEY, ALL_PROMOS_URL, T } from "@/lib/market";
+import { MONTH_TITLE_KEY, ALL_PROMOS_URL, T, DISABLED_THEMES } from "@/lib/market";
+
+// tema koja još nije spremna za ovo tržište: dugme stoji, ali je sivo i ne može da se klikne
+const themeOff = (value) => DISABLED_THEMES.includes(value);
+const OFF_CLASS = "border-neutral-200 bg-neutral-100 text-neutral-400 !cursor-not-allowed grayscale";
 
 function ImagePlaceholderIcon() {
   return (
@@ -314,12 +318,16 @@ export default function BrandingLayoutTab({
               <button
                 key={opt.value}
                 type="button"
+                disabled={themeOff(opt.value)}
+                title={themeOff(opt.value) ? "Coming soon" : undefined}
                 onClick={() => setTheme(opt.value)}
                 className={[
                   "px-5 py-2.5 rounded-lg border-2 text-sm font-medium transition-colors",
                   theme === opt.value
                     ? "border-[#AC1C09] bg-red-50 text-[#AC1C09]"
-                    : "border-neutral-200 bg-white text-neutral-600 hover:border-neutral-400",
+                    : themeOff(opt.value)
+                      ? OFF_CLASS
+                      : "border-neutral-200 bg-white text-neutral-600 hover:border-neutral-400",
                 ].join(" ")}
               >
                 {opt.label}
@@ -346,12 +354,16 @@ export default function BrandingLayoutTab({
                 <button
                   key={opt.value}
                   type="button"
+                  disabled={themeOff(opt.value)}
+                  title={themeOff(opt.value) ? "Coming soon" : undefined}
                   onClick={() => setField("theme", opt.value)}
                   className={[
                     "px-4 py-2 rounded border-2 text-xs font-medium transition-colors",
                     currentBg.theme === opt.value
                       ? "border-[#AC1C09] bg-red-50 text-[#AC1C09]"
-                      : "border-neutral-200 bg-white text-neutral-600 hover:border-neutral-400",
+                      : themeOff(opt.value)
+                        ? OFF_CLASS
+                        : "border-neutral-200 bg-white text-neutral-600 hover:border-neutral-400",
                   ].join(" ")}
                 >
                   {opt.label}

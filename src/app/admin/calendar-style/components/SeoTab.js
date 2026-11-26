@@ -1,6 +1,7 @@
 "use client";
 
 import AdminTableCard from "../../components/AdminTableCard";
+import { LANG } from "@/lib/market";
 
 export default function SeoTab({
   seoTitleSr, setSeoTitleSr,
@@ -14,7 +15,7 @@ export default function SeoTab({
             Meta title and description used in search engines and social previews. Overrides the auto-generated per-month metadata.
           </p>
           <label className="block">
-            <span className="mb-1 inline-block text-sm text-neutral-600">Meta title (SR)</span>
+            <span className="mb-1 inline-block text-sm text-neutral-600">Meta title ({LANG.toUpperCase()})</span>
             <input
               className="w-full border border-[#D0D0D0] rounded px-2.5 py-2 text-sm"
               value={seoTitleSr}
@@ -25,7 +26,7 @@ export default function SeoTab({
             <span className="mt-0.5 text-xs text-neutral-400">{seoTitleSr.length}/120 characters</span>
           </label>
           <label className="block">
-            <span className="mb-1 inline-block text-sm text-neutral-600">Meta description (SR)</span>
+            <span className="mb-1 inline-block text-sm text-neutral-600">Meta description ({LANG.toUpperCase()})</span>
             <textarea
               className="w-full border border-[#D0D0D0] rounded px-2.5 py-2 text-sm resize-none"
               rows={3}
