@@ -1,0 +1,321 @@
+// src/lib/calendarPage.js
+// Zajednička logika za kalendarske stranice ("/" i "/[year]/[month]")
+import prisma from "@/lib/db";
+import { unstable_cache } from "next/cache";
+import { redirect } from "next/navigation";
+import { monthHref } from "@/lib/calendar/calendarUrls";
+import { resolveConfetti } from "@/lib/calendar/confetti";
+import { BASE_URL, LANG, MONTH_TITLE_KEY, MONTH_NAMES, OG_IMAGE, SITE_NAME, DEFAULT_CALENDAR_TITLE, ALL_PROMOS_URL, T, monthMetaTitle, monthMetaDescription } from "@/lib/market";
+
+export * from "@/lib/calendar/calendarUrls";
+
+export { BASE_URL } from "@/lib/market";
+
+// -------------------------
+// NORMALIZACIJA PODATAKA
+// -------------------------
+function getTextFromTranslations(row, lang) {
+  const translations = row.translations || {};
+  const t =
+    translations[lang] ||
+    (Object.keys(translations).length
+      ? translations[Object.keys(translations)[0]]
+      : null);
+
+  return {
+    title: t?.title ?? row.title ?? "",
+    button: t?.button ?? row.button ?? "",
+    link: t?.link ?? row.link ?? "#",
+    richHtml: t?.richHtml ?? row.richHtml ?? null,
+  };
+}
+
+function normWeeklyRows(rows = [], lang) {
+  const out = Array(7).fill(null);
+  for (const r of rows) {
+    if (typeof r.weekday === "number" && r.weekday >= 0 && r.weekday <= 6) {
+      const t = getTextFromTranslations(r, lang);
+      out[r.weekday] = {
+        title: t.title,
+        icon: r.icon || "",
+        richHtml: t.richHtml,
+        link: t.link,
+        button: t.button,
+        active: !!r.active,
+        buttonColor: r.buttonColor || "green",
+        category: r.category || "ALL",
+        scratch: !!r.scratch,
+        slot: !!r.slot,
+        flipCard: !!r.flipCard,
+        scratchText: r.scratchText || null,
+      };
+    }
+  }
+  return out;
+}
+
+function normalizeSpecials(rows = [], lang) {
+  return rows.map((r) => {
+    const t = getTextFromTranslations(r, lang);
+    return {
+      year: r.year,
+      month: r.month,
+      day: r.day,
+      title: t.title,
+      icon: r.icon || "",
+      richHtml: t.richHtml,
+      link: t.link,
+      button: t.button,
+      active: !!r.active,
+      buttonColor: r.buttonColor || "green",
+      category: r.category || "ALL",
+      scratch: !!r.scratch,
+      slot: !!r.slot,
+      flipCard: !!r.flipCard,
+      scratchText: r.scratchText || null,
+      knockoutPhase: r.knockoutPhase || null,
+    };
+  });
+}
+
+// Keširani DB upiti za promo sadržaj — 5 minuta (settings se uvek čitaju sveže)
+export const getPromoData = unstable_cache(
+  async (year, month) => {
+    const [weeklyPlanRows, specialRows] = await Promise.all([
+      prisma.weeklyPlan.findMany({ where: { year, month }, orderBy: { weekday: "asc" } }),
+      prisma.specialPromotion.findMany({ where: { year, month }, orderBy: [{ day: "asc" }] }),
+    ]);
+    return { weeklyPlanRows, specialRows };
+  },
+  ["promo-data"],
+  { revalidate: 300, tags: ["calendar"] }
+);
+
+// Vraća {y, m} najbližeg meseca sa promocijama u datom smeru, preskačući neaktivne mesece
+export async function findNearestMonthWithPromos(currentY, currentM, direction, inactiveSet = new Set()) {
+  const isNext = direction === "next";
+
+  const dirFilter = isNext
+    ? { OR: [{ year: { gt: currentY } }, { year: currentY, month: { gt: currentM } }] }
+    : { OR: [{ year: { lt: currentY } }, { year: currentY, month: { lt: currentM } }] };
+  const dirOrder = isNext
+    ? [{ year: "asc" }, { month: "asc" }]
+    : [{ year: "desc" }, { month: "desc" }];
+
+  const [special, plan] = await Promise.all([
+    prisma.specialPromotion.findFirst({ where: { active: true, ...dirFilter }, orderBy: dirOrder }),
+    prisma.weeklyPlan.findFirst({ where: { active: true, ...dirFilter }, orderBy: dirOrder }),
+  ]);
+
+  if (!special && !plan) return null;
+
+  let candidate;
+  if (!special) candidate = { y: plan.year, m: plan.month };
+  else if (!plan) candidate = { y: special.year, m: special.month };
+  else {
+    const sOrd = special.year * 12 + special.month;
+    const pOrd = plan.year * 12 + plan.month;
+    const closer = isNext ? (sOrd <= pOrd ? special : plan) : (sOrd >= pOrd ? special : plan);
+    candidate = { y: closer.year, m: closer.month };
+  }
+
+  // Ako je kandidat deaktiviran, traži sledeći u istom smeru
+  if (inactiveSet.has(`${candidate.y}-${candidate.m}`)) {
+    return findNearestMonthWithPromos(candidate.y, candidate.m, direction, inactiveSet);
+  }
+
+  return candidate;
+}
+
+// -------------------------
+// METADATA
+// -------------------------
+export async function buildCalendarMetadata(year, month) {
+  const canonical = `${BASE_URL}${monthHref(year, month)}`;
+
+  // seoMeta from DB overrides the auto-generated per-month title/description
+  const settings = await prisma.calendarSettings.findFirst();
+  const seo = settings?.seoMeta?.[LANG] || {};
+
+  const monthName = MONTH_NAMES[month];
+  const title = seo.title || monthMetaTitle(monthName, year);
+  const description = seo.description || monthMetaDescription(monthName, year);
+
+  return {
+    title,
+    description,
+    alternates: {
+      canonical,
+      languages: { [LANG]: canonical, "x-default": canonical },
+    },
+    openGraph: {
+      url: canonical,
+      title,
+      description,
+      images: [
+        {
+          url: OG_IMAGE,
+          width: 1200,
+          height: 630,
+          alt: SITE_NAME,
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [OG_IMAGE],
+    },
+  };
+}
+
+// -------------------------
+// PODACI ZA STRANICU
+// -------------------------
+export async function loadCalendarPageData({ year, month, isAdmin, lang = LANG }) {
+  // CalendarSettings se uvek čita sveže (inactive flag mora biti trenutan)
+  const calendarSettings = await prisma.calendarSettings.findFirst();
+  const monthBgs = calendarSettings?.monthBackgrounds || {};
+
+  // Redirect korisnika sa deaktiviranog meseca
+  if (monthBgs[`${year}-${month}`]?.inactive && !isAdmin) {
+    const inactiveSet = new Set(
+      Object.entries(monthBgs)
+        .filter(([, v]) => v?.inactive)
+        .map(([k]) => k)
+    );
+    const nearest =
+      (await findNearestMonthWithPromos(year, month, "next", inactiveSet)) ||
+      (await findNearestMonthWithPromos(year, month, "prev", inactiveSet));
+    if (nearest) redirect(monthHref(nearest.y, nearest.m));
+  }
+
+  // Load promo data — admin dobija live podatke, korisnici keširane (5 min)
+  const { weeklyPlanRows, specialRows } = isAdmin
+    ? await (async () => {
+        const [weeklyPlanRows, specialRows] = await Promise.all([
+          prisma.weeklyPlan.findMany({ where: { year, month }, orderBy: { weekday: "asc" } }),
+          prisma.specialPromotion.findMany({ where: { year, month }, orderBy: [{ day: "asc" }] }),
+        ]);
+        return { weeklyPlanRows, specialRows };
+      })()
+    : await getPromoData(year, month);
+
+  const planned = normWeeklyRows(weeklyPlanRows, lang);
+
+  const weekly = Array.from(
+    { length: 7 },
+    (_, i) =>
+      planned[i] ?? {
+        title: "",
+        icon: "",
+        richHtml: null,
+        link: "#",
+        button: "",
+        active: false,
+        buttonColor: "green",
+        category: "ALL",
+      }
+  );
+
+  const specials = normalizeSpecials(specialRows, lang);
+
+  // background za kalendar — per-month override ima prioritet nad globalnim
+  const monthBg = monthBgs[`${year}-${month}`] || {};
+  const bgImageUrl = monthBg.desktop || calendarSettings?.bgImageUrl || "/img/bg-calendar.png";
+  const bgImageUrlMobile = monthBg.mobile || calendarSettings?.bgImageUrlMobile || bgImageUrl;
+
+  // pozicija kalendara — per-month override > global default
+  const pos = monthBg.position || calendarSettings?.calendarPosition || "left";
+
+  // dodatni razmak iznad kalendara (desktop, vh) — da kalendar ne prekriva naslov na pozadini
+  const topOffset = monthBg.topOffset || 0;
+  const topOffsetMobile = monthBg.topOffsetMobile || 0;
+  // novogodišnja tema: kraj naslova na vizualu, udeo visine slike (0 = bez naslova → kalendar centriran)
+  const visualTitleEnd = { desktop: (monthBg.titleEnd || 0) / 100, mobile: (monthBg.titleEndMobile || 0) / 100 };
+
+  // skraćen mesec — prikazuju se samo dani od-do (npr. kampanja 15–31)
+  const dayFrom = monthBg.dayFrom || null;
+  const dayTo = monthBg.dayTo || null;
+
+  // naslov kalendara — per-month override > global calendarTitle > hardcoded fallback;
+  // prazan globalni naslov ("") znači da se naslov ne prikazuje
+  const monthTitle = monthBg[MONTH_TITLE_KEY];
+  const globalTitles = calendarSettings?.calendarTitle || {};
+  const calendarTitle = monthTitle || (globalTitles[LANG] ?? DEFAULT_CALENDAR_TITLE);
+
+  // tema kalendara — per-month override > global default
+  const theme = monthBg.theme || calendarSettings?.theme || "default";
+
+  // konfete posle grebanja — per-month override > global > po temi
+  const confetti = resolveConfetti({
+    monthConfetti: monthBg.confetti,
+    globalConfetti: calendarSettings?.confetti,
+    theme,
+  });
+
+  // logo u traci na vrhu — prikazuje se samo kad je uključen u adminu
+  const showLogo = !!calendarSettings?.showLogo;
+  const logoUrl = calendarSettings?.logoUrl || "/img/meridianbet-ng.png";
+
+  // Skup deaktivovanih meseci za paginaciju
+  const inactiveSet = new Set(
+    Object.entries(monthBgs)
+      .filter(([, v]) => v?.inactive)
+      .map(([k]) => k)
+  );
+
+  const isMonthInactive = !!monthBg.inactive;
+
+  // Ceo kalendar zatvoren (npr. kampanja završena): posetilac vidi samo pozadinu i poruku,
+  // admin i dalje vidi kalendar (uz oznaku u admin traci)
+  const c = calendarSettings?.closed || {};
+  const isClosed = !!c.enabled;
+  const closedInfo = {
+    title: c.message || T.campaignEnded,
+    // dugme podrazumevano vodi na stranicu sa svim promocijama
+    buttonLabel: c.buttonLabel || T.seeAllPromos,
+    buttonLink: c.buttonLink || ALL_PROMOS_URL,
+    // zasebna pozadina za zatvoren kalendar (inače ostaje pozadina kampanje)
+    bgDesktop: c.bgDesktop || null,
+    bgMobile: c.bgMobile || c.bgDesktop || null,
+  };
+
+  // Odbrojavanje — podešeno u admin panelu; fallback zadržava dosadašnje ponašanje dok se ne podesi
+  const countdownTargetIso = calendarSettings?.countdownTargetIso || "2026-06-11T00:00:00";
+  const countdownLabel = calendarSettings?.countdownLabel || T.countdownLabel;
+
+  // Pagination for months — preskačemo deaktivovane mesece
+  const [prevMonth, nextMonth] = await Promise.all([
+    findNearestMonthWithPromos(year, month, "prev", inactiveSet),
+    findNearestMonthWithPromos(year, month, "next", inactiveSet),
+  ]);
+
+  return {
+    weekly,
+    specials,
+    bgImageUrl,
+    bgImageUrlMobile,
+    pos,
+    calendarTitle,
+    topOffset,
+    topOffsetMobile,
+    visualTitleEnd,
+    // sneg za ovaj mesec iz admina (Effects): true / false / null = automatski
+    snow: typeof monthBg.snow === "boolean" ? monthBg.snow : null,
+    dayFrom,
+    dayTo,
+    theme,
+    confetti,
+    showLogo,
+    logoUrl,
+    isMonthInactive,
+    isClosed,
+    closedInfo,
+    prevMonth,
+    nextMonth,
+    countdownTargetIso,
+    countdownLabel,
+  };
+}

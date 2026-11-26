@@ -1,14 +1,14 @@
 // src/lib/rateLimit.js
-// In-memory rate limiter — sufficient for a single Docker instance.
-// For multi-instance deploy, replace with @upstash/ratelimit + Redis.
+// In-memory rate limiter — dovoljan za jednu Docker instancu.
+// Za multi-instance deploy, zameniti sa @upstash/ratelimit + Redis.
 
 const MAX_ATTEMPTS = 5;
-const WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const WINDOW_MS = 15 * 60 * 1000; // 15 minuta
 
 // Map<ip, { count: number, resetAt: number }>
 const store = new Map();
 
-// Periodic cleanup of expired entries (every 10 min)
+// Periodično čišćenje isteklih zapisa (svakih 10 min)
 setInterval(() => {
   const now = Date.now();
   for (const [ip, entry] of store) {

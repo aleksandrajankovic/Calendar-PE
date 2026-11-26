@@ -1,19 +1,14 @@
 "use client";
+
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const items = [
   { href: "/admin/users", label: "Users" },
-  { href: "/admin/weekly-plan", label: "Monthly Promotions" },
   { href: "/admin/specials", label: "Special Promotions" },
-  {
-    href: "/admin/calendar-style",
-    label: "Calendar Styling",
-    children: [
-      { href: "/admin/calendar-style/defaults", label: "Default Settings" },
-      { href: "/admin/calendar-style/monthly",  label: "Settings by Month" },
-    ],
-  },
+  { href: "/admin/weekly-plan", label: "Weekly Plan (by Month)" },
+  { href: "/admin/calendar-style", label: "Calendar Styling" },
+  { href: "/admin/analytics", label: "Analytics" },
 ];
 
 export default function SidebarNav({ className = "", topOffsetPx = 56 }) {

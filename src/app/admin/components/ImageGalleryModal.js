@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
+import { shrinkForUpload } from "@/lib/admin/shrinkForUpload";
 
-export default function ImageGalleryModal({ onSelect, onClose }) {
+// uploadKind="background": pozadine se čuvaju do 4K (inače najviše 1600px širine)
+export default function ImageGalleryModal({ onSelect, onClose, uploadKind = null }) {
   const [images, setImages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(null); // filename koji brišemo
@@ -58,8 +60,11 @@ export default function ImageGalleryModal({ onSelect, onClose }) {
     if (!file) return;
     setUploading(true);
     try {
+      // > ~1 MB odbija server (nginx 413) — smanji u browseru pre slanja
+      const upload = await shrinkForUpload(file, { maxWidth: uploadKind === "background" ? 3840 : 1600 });
       const fd = new FormData();
-      fd.append("file", file);
+      fd.append("file", upload);
+      if (uploadKind) fd.append("kind", uploadKind);
 
       const res = await fetch("/api/upload", {
         method: "POST",
@@ -68,6 +73,7 @@ export default function ImageGalleryModal({ onSelect, onClose }) {
       });
 
       if (!res.ok) {
+        if (res.status === 413) throw new Error("too-large");
         throw new Error(await res.text().catch(() => "Upload error"));
       }
 
@@ -80,7 +86,7 @@ export default function ImageGalleryModal({ onSelect, onClose }) {
       toast.success("Image uploaded.");
     } catch (err) {
       console.error(err);
-      toast.error("Upload failed.");
+      toast.error(err?.message === "too-large" ? "Image is too large (max ~1 MB). Export it as JPG/WebP and try again." : "Upload failed.");
     } finally {
       setUploading(false);
       // reset input da bi sledeći put opet radio change event
@@ -120,7 +126,7 @@ export default function ImageGalleryModal({ onSelect, onClose }) {
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp,image/svg+xml"
             className="hidden"
             onChange={handleUpload}
           />
@@ -135,11 +141,11 @@ export default function ImageGalleryModal({ onSelect, onClose }) {
               No images yet. Use “Upload new”.
             </p>
           ) : (
-            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
               {images.map((img) => (
                 <div
                   key={img.name}
-                  className="group relative border border-neutral-200 rounded-md overflow-hidden bg-neutral-50"
+                  className="group relative border border-neutral-200 rounded-xl overflow-hidden bg-neutral-50"
                 >
                   <button
                     type="button"
@@ -149,7 +155,7 @@ export default function ImageGalleryModal({ onSelect, onClose }) {
                     <img
                       src={img.url}
                       alt={img.name}
-                      className="w-full h-20 object-contain bg-white"
+                      className="w-full h-36 sm:h-44 object-cover bg-white"
                     />
                   </button>
 

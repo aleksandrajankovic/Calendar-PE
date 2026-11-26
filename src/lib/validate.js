@@ -1,13 +1,14 @@
 // src/lib/validate.js
 
 /**
- * Accepts only http://, https://, or relative paths (/..).
- * Rejects javascript:, data:, etc.
+ * Prihvata samo http://, https://, ili relativne putanje (/...).
+ * Odbija javascript:, data:, i sl.
  */
 export function isValidLink(value) {
-  if (!value || typeof value !== "string") return true;
+  if (!value || typeof value !== "string") return true; // prazan link je OK
   const trimmed = value.trim();
   if (trimmed === "") return true;
+  // Relativne putanje su OK
   if (trimmed.startsWith("/")) return true;
   try {
     const url = new URL(trimmed);

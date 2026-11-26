@@ -7,14 +7,18 @@ import { getAdminFromRequest } from "@/lib/auth";
 export async function GET(req) {
   try {
     const session = await getAdminFromRequest(req);
-    if (!session) return new Response("Unauthorized", { status: 401 });
+    if (!session) {
+      return new Response("Unauthorized", { status: 401 });
+    }
 
     const admin = await prisma.adminUser.findUnique({
       where: { id: session.adminId },
       select: { id: true, name: true, email: true, isSuper: true },
     });
 
-    if (!admin) return new Response("Unauthorized", { status: 401 });
+    if (!admin) {
+      return new Response("Unauthorized", { status: 401 });
+    }
 
     return Response.json(admin);
   } catch (err) {

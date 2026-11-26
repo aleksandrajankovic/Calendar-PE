@@ -6,11 +6,16 @@ import fs from "node:fs/promises";
 import crypto from "node:crypto";
 import sharp from "sharp";
 import { getAdminFromRequest } from "@/lib/auth";
+import { sanitizeSvg } from "@/lib/sanitize";
 
 const MAX_BYTES = 5 * 1024 * 1024; // 5MB
 const MAX_WIDTH = 1600;
+// Pozadine (Calendar Styling): do 4K, da budu oštre i na Retina ekranima (MacBook Pro, Studio Display).
+// Kalendar ih ionako servira preko next/image u veličini za ekran, pa telefon ne skida 4K original.
+const BACKGROUND_MAX_WIDTH = 3840;
 const QUALITY = 85;
-const ALLOWED_MIME = ["image/jpeg", "image/png", "image/webp"];
+const RASTER_MIME = ["image/jpeg", "image/png", "image/webp"];
+const ALLOWED_MIME = [...RASTER_MIME, "image/svg+xml"];
 
 export async function POST(req) {
   const session = await getAdminFromRequest(req);
@@ -18,23 +23,49 @@ export async function POST(req) {
 
   const form = await req.formData();
   const file = form.get("file");
-  if (!file || typeof file === "string") return new Response("No file", { status: 400 });
+  if (!file || typeof file === "string") {
+    return new Response("No file", { status: 400 });
+  }
 
-  if (!ALLOWED_MIME.includes(file.type || "")) return new Response("Unsupported file type", { status: 415 });
-  if (file.size > MAX_BYTES) return new Response("Too large", { status: 413 });
+  const isBackground = form.get("kind") === "background";
+  const mime = file.type || "";
+  if (!ALLOWED_MIME.includes(mime)) {
+    return new Response("Unsupported file type", { status: 415 });
+  }
+  if (file.size > MAX_BYTES) {
+    return new Response("Too large", { status: 413 });
+  }
 
   const inputBuf = Buffer.from(await file.arrayBuffer());
+
   const orig = file.name || "upload";
-  const baseName = path.parse(orig).name.replace(/[^a-z0-9-_]+/gi, "_").toLowerCase();
+  const baseName = path.parse(orig).name
+    .replace(/[^a-z0-9-_]+/gi, "_")
+    .toLowerCase();
   const hash = crypto.createHash("md5").update(inputBuf).digest("hex").slice(0, 8);
-  const fileNameWebp = `${baseName}-${hash}.webp`;
 
   const uploadsDir = path.join(process.cwd(), "public", "uploads");
   await fs.mkdir(uploadsDir, { recursive: true });
 
+  // SVG — sanitizuj (ukloni <script>, on*= handlere, javascript:/data: linkove) pre čuvanja
+  if (mime === "image/svg+xml") {
+    const fileName = `${baseName}-${hash}.svg`;
+    const outPath = path.join(uploadsDir, fileName);
+    const clean = sanitizeSvg(inputBuf.toString("utf8"));
+    await fs.writeFile(outPath, clean, "utf8");
+    return Response.json({ url: `/uploads/${fileName}` });
+  }
+
+  // Raster slike — konvertuj u WebP
+  const fileNameWebp = `${baseName}-${hash}.webp`;
   const outPath = path.join(uploadsDir, fileNameWebp);
   await sharp(inputBuf)
-    .resize({ width: MAX_WIDTH, withoutEnlargement: true })
+    .resize({
+      width: isBackground ? BACKGROUND_MAX_WIDTH : MAX_WIDTH,
+      height: isBackground ? 3840 : 2000,
+      fit: "inside",
+      withoutEnlargement: true,
+    })
     .webp({ quality: QUALITY })
     .toFile(outPath);
 

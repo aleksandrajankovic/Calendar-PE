@@ -2,7 +2,7 @@
 import { SignJWT, jwtVerify } from "jose";
 import { randomUUID } from "node:crypto";
 
-const SESSION_DURATION = 60 * 60 * 8; // 8 hours
+const SESSION_DURATION = 60 * 60 * 8; // 8 sati
 
 function getSecret() {
   const s = process.env.JWT_SECRET;
@@ -10,7 +10,7 @@ function getSecret() {
   return new TextEncoder().encode(s);
 }
 
-// ── Token revocation (in-memory, single Docker instance) ──────────────────
+// ── Token revocation (in-memory, single-instance) ──────────────────────────
 // Map<jti, expiresAtMs>
 const revokedTokens = new Map();
 
@@ -25,7 +25,7 @@ export function revokeToken(jti, expiresAt) {
   revokedTokens.set(jti, expiresAt * 1000); // exp is Unix seconds
   pruneRevoked();
 }
-// ──────────────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
 
 export async function signToken(payload) {
   const jti = randomUUID();
@@ -39,6 +39,7 @@ export async function signToken(payload) {
 export async function verifyToken(token) {
   try {
     const { payload } = await jwtVerify(token, getSecret());
+    // Odbij revoked tokene
     if (payload.jti && revokedTokens.has(payload.jti)) return null;
     return payload;
   } catch {
@@ -46,7 +47,7 @@ export async function verifyToken(token) {
   }
 }
 
-// Used in API routes (Node.js runtime)
+// Koristi se u API rutama (Node.js runtime)
 export async function getAdminFromRequest(req) {
   const cookieHeader = req.headers.get("cookie") || "";
   const match = cookieHeader.match(/admin_auth=([^;]+)/);
@@ -54,7 +55,7 @@ export async function getAdminFromRequest(req) {
   return verifyToken(match[1]);
 }
 
-// Decode without verification (for logout — we need jti and exp)
+// Izvuci payload bez verifikacije (za logout — trebamo jti i exp)
 export function decodeTokenUnsafe(token) {
   try {
     const [, payloadB64] = token.split(".");

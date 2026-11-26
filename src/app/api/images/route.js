@@ -1,3 +1,4 @@
+// src/app/api/images/route.js
 export const runtime = "nodejs";
 
 import fs from "node:fs/promises";
@@ -15,6 +16,7 @@ export async function GET(req) {
     const files = entries
       .filter((e) => e.isFile())
       .map((e) => ({ name: e.name, url: `/uploads/${e.name}` }));
+
     return Response.json({ files });
   } catch (err) {
     if (err.code === "ENOENT") return Response.json({ files: [] });
@@ -28,17 +30,17 @@ export async function DELETE(req) {
   if (!session) return new Response("unauthorized", { status: 401 });
 
   const body = await req.json().catch(() => ({}));
-  const filename = (body.filename || "").trim();
+  const rawFilename = (body.filename || "").trim();
+  const filename = path.basename(rawFilename); // strips any directory components
 
-  if (!filename || filename.includes("..") || filename.includes("/")) {
+  if (!filename || filename !== rawFilename) {
     return new Response("Bad filename", { status: 400 });
   }
 
   const uploadsDir = path.join(process.cwd(), "public", "uploads");
-  const filePath = path.join(uploadsDir, filename);
 
   try {
-    await fs.unlink(filePath);
+    await fs.unlink(path.join(uploadsDir, filename));
   } catch (err) {
     if (err.code !== "ENOENT") {
       console.error("Delete image error:", err);

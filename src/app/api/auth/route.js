@@ -5,20 +5,13 @@ import bcrypt from "bcryptjs";
 import prisma from "@/lib/db";
 import { signToken, makeSessionCookie, makeDeleteCookie, decodeTokenUnsafe, revokeToken } from "@/lib/auth";
 import { checkRateLimit, recordFailedAttempt, clearAttempts } from "@/lib/rateLimit";
+import { getClientIp } from "@/lib/clientIp";
 
-// Prevents timing attack — attacker can't tell if email exists
+// Dummy hash — sprečava timing attack (napadač ne može da zna da li email postoji)
 const DUMMY_HASH = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
 
-function getIp(req) {
-  return (
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    req.headers.get("x-real-ip") ||
-    "unknown"
-  );
-}
-
 export async function POST(req) {
-  const ip = getIp(req);
+  const ip = getClientIp(req);
   const limit = checkRateLimit(ip);
 
   if (!limit.allowed) {
@@ -39,7 +32,7 @@ export async function POST(req) {
 
     const admin = await prisma.adminUser.findUnique({ where: { email } });
 
-    // Always run bcrypt — same response time regardless of whether email exists
+    // Uvek pokreni bcrypt (isti vremenski odgovor bez obzira da li email postoji)
     const hash = admin?.passwordHash ?? DUMMY_HASH;
     const ok = await bcrypt.compare(password, hash);
 
@@ -62,7 +55,7 @@ export async function POST(req) {
 }
 
 export async function DELETE(req) {
-  // Revoke the current token so it can't be reused before expiry
+  // Revoke the current token immediately so it can't be reused before expiry
   const cookieHeader = req.headers.get("cookie") || "";
   const match = cookieHeader.match(/admin_auth=([^;]+)/);
   if (match) {

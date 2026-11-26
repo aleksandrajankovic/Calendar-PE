@@ -1,16 +1,17 @@
+// src/app/api/calendar-settings/route.js
 export const runtime = "nodejs";
+
 import { revalidateTag } from "next/cache";
 import prisma from "@/lib/db";
 import { getAdminFromRequest } from "@/lib/auth";
+import { sanitizeConfetti } from "@/lib/calendar/confetti";
+import { sanitizeLink } from "@/lib/validate";
+import { LANG, MONTH_TITLE_KEY, SITE_TITLE, SITE_DESCRIPTION, DEFAULT_CALENDAR_TITLE } from "@/lib/market";
 
-const VALID_THEMES = ["default", "default-horizontal", "football"];
 const VALID_POS = ["left", "center", "right"];
-
-const DEFAULT_TITLE = { es: "Calendario Promocional", en: "Promotion Calendar" };
-const DEFAULT_LOGO  = "/img/logo.svg";
+const VALID_THEMES = ["default", "default-horizontal", "football", "newyear"];
 const DEFAULT_SEO_META = {
-  es: { title: "Calendario Promocional | Meridianbet Perú", description: "Descubre las promociones diarias de Meridianbet Perú y aprovecha recompensas exclusivas con el Calendario Promocional." },
-  en: { title: "Promotion Calendar | Meridianbet Peru", description: "Discover daily promotions at Meridianbet Peru and take advantage of exclusive rewards with the Promotion Calendar." },
+  [LANG]: { title: SITE_TITLE, description: SITE_DESCRIPTION },
 };
 
 export async function GET(req) {
@@ -21,12 +22,17 @@ export async function GET(req) {
   return Response.json({
     bgImageUrl:       row?.bgImageUrl       || "/img/bg-calendar.png",
     bgImageUrlMobile: row?.bgImageUrlMobile || "/img/bg-calendar-mobile.png",
-    theme:            row?.theme            || "default",
-    seoMeta:          row?.seoMeta          || DEFAULT_SEO_META,
     monthBackgrounds: row?.monthBackgrounds || {},
     calendarPosition: row?.calendarPosition || "left",
-    calendarTitle:    row?.calendarTitle    || DEFAULT_TITLE,
-    logoUrl:          row?.logoUrl          || DEFAULT_LOGO,
+    calendarTitle:    row?.calendarTitle    || { [LANG]: DEFAULT_CALENDAR_TITLE },
+    logoUrl:          row?.logoUrl          || "/img/meridianbet-ng.png",
+    showLogo:         row?.showLogo         ?? false,
+    theme:            row?.theme            || "default",
+    seoMeta:          row?.seoMeta          || DEFAULT_SEO_META,
+    countdownTargetIso: row?.countdownTargetIso || "",
+    countdownLabel:     row?.countdownLabel     || "",
+    confetti:           row?.confetti           || null,
+    closed:             row?.closed             || { enabled: false },
   });
 }
 
@@ -35,6 +41,8 @@ export async function PUT(req) {
   if (!session) return new Response("unauthorized", { status: 401 });
 
   const body = await req.json().catch(() => ({}));
+
+  // Partial update — only touch fields present in the request body
   const patch = {};
 
   if ("bgImageUrl" in body)
@@ -43,36 +51,63 @@ export async function PUT(req) {
   if ("bgImageUrlMobile" in body)
     patch.bgImageUrlMobile = (body.bgImageUrlMobile || "").trim() || null;
 
-  if ("theme" in body)
-    patch.theme = VALID_THEMES.includes(body.theme) ? body.theme : "default";
-
   if ("calendarPosition" in body)
     patch.calendarPosition = VALID_POS.includes(body.calendarPosition) ? body.calendarPosition : "left";
 
   if ("logoUrl" in body)
     patch.logoUrl = (body.logoUrl || "").trim() || null;
 
+  if ("showLogo" in body)
+    patch.showLogo = body.showLogo === true;
+
+  if ("confetti" in body)
+    patch.confetti = sanitizeConfetti(body.confetti);
+
+  // Kalendar zatvoren za posetioce: naslov, tekst, opciono dugme (obični tekstovi — React ih
+  // escape-uje pri prikazu; link prolazi istu proveru kao linkovi promocija)
+  if ("closed" in body) {
+    const c = body.closed || {};
+    const text = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+    // zasebna pozadina za zatvoren kalendar — samo putanja na našem sajtu (npr. /uploads/...)
+    const path = (v) => { const p = text(v, 500); return /^\/(?!\/)[\w\-./%]+$/.test(p) ? p : ""; };
+    patch.closed = {
+      enabled: c.enabled === true,
+      message: text(c.message, 120),
+      buttonLabel: text(c.buttonLabel, 60),
+      buttonLink: sanitizeLink(text(c.buttonLink, 500)),
+      bgDesktop: path(c.bgDesktop),
+      bgMobile: path(c.bgMobile),
+    };
+  }
+
   if ("calendarTitle" in body) {
     const t = body.calendarTitle;
     patch.calendarTitle = {
-      es: (typeof t?.es === "string" ? t.es.trim() : "") || DEFAULT_TITLE.es,
-      en: (typeof t?.en === "string" ? t.en.trim() : "") || DEFAULT_TITLE.en,
+      // prazan string je dozvoljen — kalendar se tada prikazuje bez naslova
+      [LANG]: typeof t?.[LANG] === "string" ? t[LANG].trim() : DEFAULT_CALENDAR_TITLE,
     };
   }
+
+  if ("theme" in body)
+    patch.theme = VALID_THEMES.includes(body.theme) ? body.theme : "default";
 
   if ("seoMeta" in body) {
     const s = body.seoMeta;
     patch.seoMeta = {
-      es: {
-        title:       (typeof s?.es?.title       === "string" ? s.es.title.trim()       : "") || DEFAULT_SEO_META.es.title,
-        description: (typeof s?.es?.description === "string" ? s.es.description.trim() : "") || DEFAULT_SEO_META.es.description,
-      },
-      en: {
-        title:       (typeof s?.en?.title       === "string" ? s.en.title.trim()       : "") || DEFAULT_SEO_META.en.title,
-        description: (typeof s?.en?.description === "string" ? s.en.description.trim() : "") || DEFAULT_SEO_META.en.description,
+      [LANG]: {
+        title:       (typeof s?.[LANG]?.title       === "string" ? s[LANG].title.trim()       : "") || DEFAULT_SEO_META[LANG].title,
+        description: (typeof s?.[LANG]?.description === "string" ? s[LANG].description.trim() : "") || DEFAULT_SEO_META[LANG].description,
       },
     };
   }
+
+  if ("countdownTargetIso" in body) {
+    const raw = (body.countdownTargetIso || "").trim();
+    patch.countdownTargetIso = raw && !Number.isNaN(new Date(raw).getTime()) ? raw : null;
+  }
+
+  if ("countdownLabel" in body)
+    patch.countdownLabel = (body.countdownLabel || "").trim() || null;
 
   if ("monthBackgrounds" in body) {
     let cleaned = null;
@@ -84,12 +119,27 @@ export async function PUT(req) {
           const desktop  = (val.desktop  || "").trim() || null;
           const mobile   = (val.mobile   || "").trim() || null;
           const position = VALID_POS.includes(val.position) ? val.position : null;
-          const titleEs  = (val.titleEs  || "").trim() || null;
-          const titleEn  = (val.titleEn  || "").trim() || null;
+          const titleSr  = (val[MONTH_TITLE_KEY] || "").trim() || null;
           const inactive = val.inactive === true ? true : null;
           const theme    = VALID_THEMES.includes(val.theme) ? val.theme : null;
-          if (desktop || mobile || position || titleEs || titleEn || inactive || theme)
-            out[key] = { desktop, mobile, position, titleEs, titleEn, inactive, theme };
+          // dodatni razmak iznad kalendara na desktopu, u % visine ekrana (0–40)
+          const off      = Math.round(Number(val.topOffset));
+          const topOffset = off > 0 ? Math.min(off, 40) : null;
+          const offM     = Math.round(Number(val.topOffsetMobile));
+          const topOffsetMobile = offM > 0 ? Math.min(offM, 40) : null;
+          // novogodišnja tema: gde se naslov na vizualu završava, % visine slike (0 = vizual bez naslova)
+          const pct = (v) => { const n = Math.round(Number(v)); return n > 0 ? Math.min(n, 80) : null; };
+          const titleEnd = pct(val.titleEnd);
+          const titleEndMobile = pct(val.titleEndMobile);
+          // sneg: true = uključen, false = isključen, null = automatski (25.12.–15.1.)
+          const snow = val.snow === true ? true : val.snow === false ? false : null;
+          // skraćen mesec: prikazuju se samo dani od-do (1–31)
+          const day = (v) => { const n = Math.round(Number(v)); return n >= 1 && n <= 31 ? n : null; };
+          const dayFrom = day(val.dayFrom);
+          const dayTo   = day(val.dayTo);
+          const confetti = sanitizeConfetti(val.confetti);
+          if (desktop || mobile || position || titleSr || inactive || theme || topOffset || topOffsetMobile || titleEnd || titleEndMobile || dayFrom || dayTo || confetti || snow !== null)
+            out[key] = { desktop, mobile, position, [MONTH_TITLE_KEY]: titleSr, inactive, theme, topOffset, topOffsetMobile, titleEnd, titleEndMobile, dayFrom, dayTo, confetti, snow };
         }
       }
       cleaned = Object.keys(out).length ? out : null;
@@ -107,11 +157,16 @@ export async function PUT(req) {
   return Response.json({
     bgImageUrl:       row.bgImageUrl       || "/img/bg-calendar.png",
     bgImageUrlMobile: row.bgImageUrlMobile || "/img/bg-calendar-mobile.png",
-    theme:            row.theme            || "default",
-    seoMeta:          row.seoMeta          || DEFAULT_SEO_META,
     monthBackgrounds: row.monthBackgrounds || {},
     calendarPosition: row.calendarPosition || "left",
-    calendarTitle:    row.calendarTitle    || DEFAULT_TITLE,
-    logoUrl:          row.logoUrl          || DEFAULT_LOGO,
+    calendarTitle:    row.calendarTitle    || { [LANG]: DEFAULT_CALENDAR_TITLE },
+    logoUrl:          row.logoUrl          || "/img/meridianbet-ng.png",
+    showLogo:         row.showLogo,
+    theme:            row.theme            || "default",
+    seoMeta:          row.seoMeta          || DEFAULT_SEO_META,
+    countdownTargetIso: row.countdownTargetIso || "",
+    countdownLabel:     row.countdownLabel     || "",
+    confetti:           row.confetti           || null,
+    closed:             row.closed             || { enabled: false },
   });
 }

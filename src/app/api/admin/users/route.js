@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import prisma from "@/lib/db";
 import { getAdminFromRequest } from "@/lib/auth";
 
+// GET /api/admin/users  -> lista svih admina (samo super admin)
 export async function GET(req) {
   try {
     const session = await getAdminFromRequest(req);
@@ -13,7 +14,14 @@ export async function GET(req) {
 
     const admins = await prisma.adminUser.findMany({
       orderBy: { id: "asc" },
-      select: { id: true, name: true, email: true, isSuper: true, createdAt: true, updatedAt: true },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        isSuper: true,
+        createdAt: true,
+        updatedAt: true,
+      },
     });
 
     return Response.json(admins);
@@ -37,12 +45,17 @@ export async function POST(req) {
     password = (password || "").trim();
     isSuper = Boolean(isSuper);
 
-    if (!name || !email || !password) return new Response("Missing fields", { status: 400 });
+    if (!name || !email || !password) {
+      return new Response("Missing fields", { status: 400 });
+    }
 
     const existing = await prisma.adminUser.findUnique({ where: { email } });
-    if (existing) return new Response("Email already in use", { status: 409 });
+    if (existing) {
+      return new Response("Email already in use", { status: 409 });
+    }
 
     const passwordHash = await bcrypt.hash(password, 10);
+
     const newAdmin = await prisma.adminUser.create({
       data: { name, email, passwordHash, isSuper },
       select: { id: true, name: true, email: true, isSuper: true, createdAt: true },

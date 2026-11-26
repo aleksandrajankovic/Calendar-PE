@@ -1,3 +1,4 @@
+// src/app/api/uploads-gallery/route.js
 export const runtime = "nodejs";
 
 import fs from "node:fs/promises";
@@ -14,12 +15,16 @@ export async function GET(req) {
   try {
     const entries = await fs.readdir(UPLOADS_DIR, { withFileTypes: true });
     const files = [];
+
     for (const entry of entries) {
-      if (!entry.isFile() || !ALLOWED_EXT.test(entry.name)) continue;
+      if (!entry.isFile()) continue;
+      if (!ALLOWED_EXT.test(entry.name)) continue;
+
       const fullPath = path.join(UPLOADS_DIR, entry.name);
       const stat = await fs.stat(fullPath);
       files.push({ name: entry.name, url: `/uploads/${entry.name}`, size: stat.size, mtime: stat.mtime });
     }
+
     files.sort((a, b) => b.mtime - a.mtime);
     return Response.json(files);
   } catch (err) {

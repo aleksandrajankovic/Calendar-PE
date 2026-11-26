@@ -1,45 +1,63 @@
-// app/admin/weekly-plan/page.jsx
+// app/admin/weekly-plan/WeeklyPlanClient.js — dizajn kao na promo-platform BO
 "use client";
 
-import { useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useState } from "react";
+import { useSearchParams, useRouter } from "next/navigation";
+import toast from "react-hot-toast";
 import { useWeeklyPlan } from "./useWeeklyPlan";
 import WeeklyEditor from "../weekly/components/WeeklyEditor";
 import AdminTableCard from "../components/AdminTableCard";
-import {
-  StatusToggleButton,
-  IconButton,
-} from "../components/AdminTableButtons";
-import { confirmDeleteToast } from "../components/ConfirmDeleteToast";
-
-const LABELS = [
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-  "Sunday",
-];
+import { StatusToggleButton, IconButton } from "../components/AdminTableButtons";
+import { confirmDialog } from "../components/ui/ConfirmDialog";
+import { WEEKDAY_LABELS } from "../components/PromoEditorFields";
+import { PreviewCalendarButton } from "../components/MonthNavigator";
+import Button from "../components/ui/Button";
 
 export default function WeeklyPlanAdmin() {
   const sp = useSearchParams();
+  const router = useRouter();
   const now = new Date();
 
   const y0 = Number.parseInt(sp.get("y") ?? "", 10);
   const m0 = Number.parseInt(sp.get("m") ?? "", 10);
+  const year = Number.isInteger(y0) ? y0 : now.getFullYear();
+  const month = Number.isInteger(m0) && m0 >= 0 && m0 <= 11 ? m0 : now.getMonth();
 
-  const [year, setYear] = useState(
-    Number.isInteger(y0) ? y0 : now.getFullYear()
-  );
-  const [month, setMonth] = useState(
-    Number.isInteger(m0) && m0 >= 0 && m0 <= 11 ? m0 : (now.getMonth() + 1) % 12
-  );
+  function setYM(nextY, nextM) {
+    const params = new URLSearchParams(sp.toString());
+    params.set("y", String(nextY));
+    params.set("m", String(nextM));
+    router.replace(`?${params.toString()}`);
+  }
 
-  const { rows, loading, error, upsert, remove } = useWeeklyPlan(year, month);
-  const [editing, setEditing] = useState(null); // weekday 0..6
+  const { rows, loading, error, upsert, remove, bulkToggle, copyFromPrevious } = useWeeklyPlan(year, month);
+  const [copying, setCopying] = useState(false);
+  const prevMonthName = new Date(year, month - 1, 1).toLocaleString("en", { month: "long", year: "numeric" });
+  const monthName = new Date(year, month, 1).toLocaleString("en", { month: "long", year: "numeric" });
 
-  const initial = useMemo(() => {
+  async function handleCopy() {
+    const existing = rows.length;
+    const note = existing ? ` The ${existing} day(s) already filled in ${monthName} stay unchanged.` : "";
+    const ok = await confirmDialog({
+      title: `Copy ${prevMonthName} into ${monthName}?`,
+      message: `Copies are added as inactive drafts — review them and activate when ready.${note}`,
+      confirmLabel: "Copy",
+    });
+    if (!ok) return;
+    setCopying(true);
+    try {
+      const count = await copyFromPrevious();
+      toast.success(count ? `Copied ${count} day(s) as inactive drafts.` : "Nothing to copy — all days are already filled.");
+    } catch (e) {
+      toast.error(e.message || "Copy failed.");
+    } finally {
+      setCopying(false);
+    }
+  }
+  const [bulkLoading, setBulkLoading] = useState(false);
+  const [editing, setEditing] = useState(null);
+
+  const initial = (() => {
     if (editing == null) return null;
     const existing = rows.find((r) => r.weekday === editing);
     return (
@@ -52,14 +70,22 @@ export default function WeeklyPlanAdmin() {
         button: "",
         icon: "",
         active: true,
-        scratch: false,
         rich: null,
         richHtml: null,
         buttonColor: "green",
         category: "ALL",
       }
     );
-  }, [editing, rows, year, month]);
+  })();
+
+  async function handleBulkToggle(active) {
+    setBulkLoading(true);
+    try {
+      await bulkToggle(active);
+    } finally {
+      setBulkLoading(false);
+    }
+  }
 
   async function handleToggle(wd) {
     const existing = rows.find((x) => x.weekday === wd);
@@ -67,50 +93,97 @@ export default function WeeklyPlanAdmin() {
       setEditing(wd);
       return;
     }
-    await upsert({
-      ...existing,
-      year,
-      month,
-      active: !existing.active,
-      scratch: !!existing.scratch, 
-    });
+    try {
+      await upsert({
+        ...existing,
+        year,
+        month,
+        active: !existing.active,
+      });
+      toast.success(existing.active ? "Promotion deactivated." : "Promotion activated.");
+    } catch (e) {
+      toast.error(`Error: ${e.message || "Saving failed."}`);
+    }
   }
 
   const rowGrid =
     "grid grid-cols-1 sm:grid-cols-[120px_1fr] " +
     "lg:grid-cols-[120px_1fr_1.5fr_120px_120px_160px]";
 
+ 
+  const yearOptions = Array.from({ length: 3 }, (_, i) => now.getFullYear() - 1 + i);
+
   return (
     <>
-      {/* Naslov + opis */}
-      <div className="mb-2">
-        <h1 className="text-xl font-semibold">
-          Backoffice - Monthly Promotions
-        </h1>
-        <p className="text-sm text-neutral-500">
-          Review and edit weekly promotions for the selected month{" "}
-        </p>
+      <div className="mb-2 flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold">Backoffice - Monthly Promotions</h1>
+          <p className="text-sm text-neutral-500">
+            Review and edit weekly promotions for the selected month{" "}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {!loading && rows.length < 7 && (
+            <Button
+              variant="secondary"
+              onClick={handleCopy}
+              disabled={copying}
+              title={`Copy ${prevMonthName} into ${monthName} as inactive drafts`}
+            >
+              {copying ? "Copying…" : `Copy from ${prevMonthName}`}
+            </Button>
+          )}
+          <PreviewCalendarButton year={year} month={month} />
+        </div>
       </div>
 
       <AdminTableCard
         title="Weekly Promotions"
         headerRight={
-          <>
-            {/* Month */}
+          <div className="flex items-center gap-2">
             <select
               className="border border-neutral-300 rounded px-2 py-1 text-sm text-black bg-white"
-              value={month}
-              onChange={(e) => setMonth(Number(e.target.value))}
+              value={year}
+              onChange={(e) => {
+                const nextY = Number(e.target.value);
+                setYM(nextY, month);
+              }}
+              aria-label="Select year"
             >
-              {Array.from({ length: 12 }, (_, i) => (
-                <option key={i} value={i}>
-                  {new Date(2000, i, 1).toLocaleString("en", {
-                    month: "long",
-                  })}
+              {yearOptions.map((y) => (
+                <option key={y} value={y}>
+                  {y}
                 </option>
               ))}
             </select>
-          </>
+
+            <select
+              className="border border-neutral-300 rounded px-2 py-1 text-sm text-black bg-white"
+              value={month}
+              onChange={(e) => {
+                const nextM = Number(e.target.value);
+                setYM(year, nextM);
+              }}
+              aria-label="Select month"
+            >
+              {Array.from({ length: 12 }, (_, i) => (
+                <option key={i} value={i}>
+                  {new Date(2000, i, 1).toLocaleString("en", { month: "long" })}
+                </option>
+              ))}
+            </select>
+
+            {rows.length > 0 && (
+              <>
+                <Button size="sm" variant="secondary" disabled={bulkLoading} onClick={() => handleBulkToggle(true)}>
+                  Activate all ({rows.length})
+                </Button>
+                <Button size="sm" variant="secondary" disabled={bulkLoading} onClick={() => handleBulkToggle(false)}>
+                  Deactivate all ({rows.length})
+                </Button>
+              </>
+            )}
+          </div>
         }
         columns={[
           { key: "day", label: "Day", width: "120px" },
@@ -140,21 +213,19 @@ export default function WeeklyPlanAdmin() {
                     wd % 2 === 0 ? "bg-white" : "bg-[#F5F5F5]"
                   }`}
                 >
-                  {/* Day */}
-                  <div className="text-sm text-[#646464]">{LABELS[wd]}</div>
+                  <div className="text-sm text-[#646464]">{WEEKDAY_LABELS[wd]}</div>
 
-                  {/* Name */}
                   <div className="font-semibold text-sm text-[var(--black-white-90)]">
                     {r?.title || "—"}
                   </div>
 
-                  {/* Link */}
                   <div className="text-sm text-[var(--black-white-90)] truncate">
                     {r?.link ? (
                       <a
                         href={r.link}
                         className="underline decoration-neutral-300 hover:decoration-neutral-500"
                         target="_blank"
+                        rel="noreferrer"
                       >
                         {r.link}
                       </a>
@@ -163,7 +234,6 @@ export default function WeeklyPlanAdmin() {
                     )}
                   </div>
 
-                  {/* Status */}
                   <div
                     className={`text-sm ${
                       r?.active ? "text-green-600" : "text-neutral-500"
@@ -172,7 +242,6 @@ export default function WeeklyPlanAdmin() {
                     {r ? (r.active ? "Active" : "Inactive") : "—"}
                   </div>
 
-                  {/* Toggle */}
                   <div>
                     <StatusToggleButton
                       active={!!r?.active}
@@ -180,7 +249,6 @@ export default function WeeklyPlanAdmin() {
                     />
                   </div>
 
-                  {/* Actions */}
                   <div className="flex items-center justify-end gap-2">
                     <IconButton
                       variant={r ? "edit" : "add"}
@@ -190,11 +258,15 @@ export default function WeeklyPlanAdmin() {
                     {r && (
                       <IconButton
                         variant="delete"
-                        onClick={() =>
-                          confirmDeleteToast(r.title || LABELS[wd], () =>
-                            remove(wd)
-                          )
-                        }
+                        onClick={async () => {
+                          const ok = await confirmDialog({
+                            title: "Delete this weekly promotion?",
+                            message: `${WEEKDAY_LABELS[wd]}: ${r.title || "untitled"}`,
+                            confirmLabel: "Delete",
+                            tone: "danger",
+                          });
+                          if (ok) remove(wd);
+                        }}
                         title="Delete"
                       />
                     )}
@@ -211,6 +283,8 @@ export default function WeeklyPlanAdmin() {
           <WeeklyEditor
             key={editing}
             initial={initial}
+            year={year}
+            month={month}
             onCancel={() => setEditing(null)}
             onSave={async (payload) => {
               await upsert({ ...payload, year, month });
