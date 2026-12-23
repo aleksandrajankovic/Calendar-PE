@@ -326,7 +326,7 @@ export function EffectToggles({ form, setField, showScratchText = true }) {
         <label className="block pl-6 text-sm text-neutral-800">
           Scratch card text
           <span className="block text-xs text-neutral-400 mb-1">
-            New Year theme: written on the gold card before scratching, e.g. &quot;IGRAM NA SIGURNO&quot;. Under the
+            New Year theme: written on the gold card before scratching, e.g. &quot;JUEGO SEGURO&quot;. Under the
             card is the description image (the task). Leave empty for the default text.
           </span>
           <input
@@ -334,7 +334,7 @@ export function EffectToggles({ form, setField, showScratchText = true }) {
             maxLength={SCRATCH_TEXT_MAX}
             value={form.scratchText ?? ""}
             onChange={(e) => setField("scratchText", e.target.value)}
-            placeholder="IGRAM NA SIGURNO"
+            placeholder="JUEGO SEGURO"
             className="w-full border border-[#D0D0D0] rounded px-2.5 py-1.5 text-sm"
           />
         </label>

@@ -64,7 +64,7 @@ export const CATEGORY_LABELS = {
 };
 
 // Teme koje se u adminu vide, ali su sive i ne mogu da se izaberu (još nisu spremne za ovo tržište)
-export const DISABLED_THEMES = ["newyear"];
+export const DISABLED_THEMES = []; // "newyear" uključen 2026-12-23
 
 // Grebalica — prekrivka kartice pre grebanja (stari PE: ljubičasta kartica)
 export const SCRATCH_COVER = "/img/scratchCard.png";
